@@ -1,0 +1,253 @@
+
+name: Construir APK PBgreen
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar projeto
+        uses: actions/checkout@v4
+
+      - name: Preparar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Preparar Android
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Criar aplicativo PBgreen
+        run: |
+          mkdir -p app/src/main/java/com/pbgreen/app
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "PBgreen"
+          include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.pbgreen.app'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'com.pbgreen.app'
+                  minSdk 23
+                  targetSdk 35
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:label="PBgreen"
+                  android:usesCleartextTraffic="false">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/pbgreen/app/MainActivity.java <<'EOF'
+          package com.pbgreen.app;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.content.Intent;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.view.Gravity;
+          import android.widget.*;
+          import java.io.InputStream;
+
+          public class MainActivity extends Activity {
+              ImageView preview;
+              TextView result;
+              Bitmap bitmap;
+              int green = 0, red = 0;
+
+              public void onCreate(Bundle b) {
+                  super.onCreate(b);
+
+                  LinearLayout layout = new LinearLayout(this);
+                  layout.setOrientation(1);
+                  layout.setPadding(24, 35, 24, 24);
+                  layout.setBackgroundColor(Color.rgb(15, 20, 27));
+
+                  TextView title = new TextView(this);
+                  title.setText("PBgreen");
+                  title.setTextColor(Color.rgb(65, 220, 115));
+                  title.setTextSize(32);
+                  title.setGravity(Gravity.CENTER);
+                  layout.addView(title);
+
+                  TextView subtitle = new TextView(this);
+                  subtitle.setText("ANÁLISE INTELIGENTE DE GRÁFICOS");
+                  subtitle.setTextColor(Color.WHITE);
+                  subtitle.setGravity(Gravity.CENTER);
+                  subtitle.setPadding(0, 10, 0, 25);
+                  layout.addView(subtitle);
+
+                  Button select = new Button(this);
+                  select.setText("ESCOLHER IMAGEM DA GALERIA");
+                  layout.addView(select);
+
+                  preview = new ImageView(this);
+                  preview.setAdjustViewBounds(true);
+                  preview.setMaxHeight(650);
+                  layout.addView(preview);
+
+                  Button analyze = new Button(this);
+                  analyze.setText("ANALISAR GRÁFICO");
+                  layout.addView(analyze);
+
+                  result = new TextView(this);
+                  result.setTextColor(Color.WHITE);
+                  result.setTextSize(18);
+                  result.setPadding(5, 25, 5, 15);
+                  result.setText("Envie uma imagem para começar.");
+                  layout.addView(result);
+
+                  TextView warning = new TextView(this);
+                  warning.setTextColor(Color.LTGRAY);
+                  warning.setTextSize(12);
+                  warning.setText("A análise inicial identifica cores predominantes. " +
+                      "Não garante acertos nem constitui recomendação financeira.");
+                  warning.setPadding(0, 20, 0, 0);
+                  layout.addView(warning);
+
+                  setContentView(layout);
+
+                  select.setOnClickListener(v -> {
+                      Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                      i.setType("image/*");
+                      startActivityForResult(i, 10);
+                  });
+
+                  analyze.setOnClickListener(v -> analyzeChart());
+              }
+
+              protected void onActivityResult(int request, int code, Intent data) {
+                  super.onActivityResult(request, code, data);
+                  if (request == 10 && code == RESULT_OK && data != null) {
+                      try {
+                          Uri uri = data.getData();
+                          InputStream stream = getContentResolver()
+                              .openInputStream(uri);
+                          bitmap = BitmapFactory.decodeStream(stream);
+                          stream.close();
+                          preview.setImageBitmap(bitmap);
+                          result.setText("Imagem carregada. Toque em ANALISAR GRÁFICO.");
+                      } catch (Exception e) {
+                          result.setText("Não foi possível abrir a imagem.");
+                      }
+                  }
+              }
+
+              void analyzeChart() {
+                  if (bitmap == null) {
+                      result.setText("Primeiro escolha uma imagem da galeria.");
+                      return;
+                  }
+
+                  green = 0;
+                  red = 0;
+
+                  int step = Math.max(1,
+                      Math.max(bitmap.getWidth(), bitmap.getHeight()) / 400);
+
+                  for (int y = 0; y < bitmap.getHeight(); y += step) {
+                      for (int x = 0; x < bitmap.getWidth(); x += step) {
+                          int c = bitmap.getPixel(x, y);
+                          int r = Color.red(c);
+                          int g = Color.green(c);
+                          int b = Color.blue(c);
+
+                          if (g > r * 1.3 && g > b * 1.1) green++;
+                          if (r > g * 1.3 && r > b * 1.1) red++;
+                      }
+                  }
+
+                  String signal;
+                  if (green > red * 1.15) {
+                      signal = "MAIS ÁREAS VERDES";
+                  } else if (red > green * 1.15) {
+                      signal = "MAIS ÁREAS VERMELHAS";
+                  } else {
+                      signal = "SEM DOMINÂNCIA DE COR";
+                  }
+
+                  result.setText(
+                      "RESULTADO DA LEITURA VISUAL\n\n" +
+                      "Áreas verdes: " + green + "\n" +
+                      "Áreas vermelhas: " + red + "\n\n" +
+                      signal +
+                      "\n\nIsso não confirma tendência nem prevê a próxima vela. " +
+                      "Não use esta leitura isoladamente para operar."
+                  );
+              }
+          }
+          EOF
+
+      - name: Construir APK
+        run: gradle assembleDebug
+
+      - name: Disponibilizar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PBgreen-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
